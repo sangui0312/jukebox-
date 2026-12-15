@@ -1,0 +1,36 @@
+name: Windows v1.0.22
+on:
+  push:
+    branches: [build/windows-v1.0.22]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      npm_config_replace_registry_host: always
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm --prefix web ci
+      - run: npm --prefix web run build
+      - run: npm --prefix desktop ci --ignore-scripts
+      - run: node desktop/node_modules/electron/install.js
+      - run: pwsh -NoProfile -File desktop/scripts/fetch-mpv.ps1
+      - run: npm --prefix desktop run prepare-runtime
+      - run: npm --prefix desktop test
+      - run: npm --prefix desktop run build -- --config.electronDist=node_modules/electron/dist --publish never
+      - run: Compress-Archive -Path desktop/staging/licenses/* -DestinationPath desktop/release/ThirdParty-Licenses.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            desktop/release/*.exe
+            desktop/release/*.blockmap
+            desktop/release/latest.yml
+            desktop/release/ThirdParty-Licenses.zip
