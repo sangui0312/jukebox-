@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 import {
-  adminLogin, adminStatus, adminPause, adminVolume, adminRemove, adminClear,
+  adminLogin, adminStatus, adminPause, adminPauseAfterCurrent, adminVolume, adminRemove, adminClear,
   adminSetPlaylist, adminGetPlaylist, adminGetPresets, adminAddPreset, adminRemovePreset, adminSearchPlaylists,
   adminAudioDevices, adminSetAudioDevice,
   adminSetPlaySource, adminSkip, adminSetSkipConfig, adminSetBoostConfig, adminGetUsers, adminGetLogs, adminRestart, adminShutdown,
@@ -454,6 +454,23 @@ async function doSetPlaySource(mode) {
     refreshAll();
   } catch (e) {
     showToast(e.message);
+  }
+}
+
+async function togglePauseAfterCurrent() {
+  const control = status.value?.playbackControl;
+  if (!control?.trackId || pausePending.value) return;
+  pausePending.value = true;
+  ++statusRefreshId;
+  try {
+    const enabled = !control.pauseAfterCurrent;
+    await adminPauseAfterCurrent(control.trackId, enabled);
+    showToast(enabled ? '本首播完后将暂停' : '已取消播完后暂停');
+  } catch (e) {
+    showToast(e.message);
+  } finally {
+    pausePending.value = false;
+    await refreshAll();
   }
 }
 
@@ -920,6 +937,15 @@ onUnmounted(() => { socket?.close(); removeLoginListener?.(); });
                 ⏭ 跳过
               </button>
             </div>
+            <button
+              class="mt-2 w-full rounded-lg py-2 text-sm font-medium transition disabled:opacity-50"
+              :class="status?.playbackControl?.pauseAfterCurrent ? 'bg-amber-400 text-slate-950 hover:bg-amber-300' : 'bg-slate-700 text-white hover:bg-slate-600'"
+              :disabled="pausePending || !status?.playbackControl?.trackId"
+              :aria-pressed="!!status?.playbackControl?.pauseAfterCurrent"
+              @click="togglePauseAfterCurrent"
+            >
+              {{ status?.playbackControl?.pauseAfterCurrent ? '✓ 本首播完后暂停 · 点击取消' : '播完这首后暂停' }}
+            </button>
             <p v-if="status?.playbackControl?.message" class="mt-2 text-xs text-amber-300" role="status">{{ status.playbackControl.message }}</p>
             <div class="mt-4">
               <div class="mb-1 flex justify-between text-xs text-slate-400">

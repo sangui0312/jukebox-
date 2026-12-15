@@ -76,6 +76,9 @@ export const adminLogin = (key) =>
 export const adminStatus = () =>
   request('/api/admin/status', { headers: { 'x-admin-key': adminKey() } });
 
+export const adminPauseAfterCurrent = (trackId, enabled) =>
+  request('/api/admin/pause-after-current', { method: 'POST', body: JSON.stringify({ trackId, enabled }), headers: { 'x-admin-key': adminKey() } });
+
 export const adminPause = (paused) =>
   request('/api/admin/pause', { method: 'POST', body: JSON.stringify({ paused }), headers: { 'x-admin-key': adminKey() } });
 
