@@ -3,7 +3,7 @@ on:
   push:
     branches: [build/windows-v1.0.22]
 permissions:
-  contents: read
+  contents: write
 jobs:
   package:
     runs-on: windows-2025
@@ -21,16 +21,24 @@ jobs:
       - run: npm --prefix web run build
       - run: npm --prefix desktop ci --ignore-scripts
       - run: node desktop/node_modules/electron/install.js
-      - run: pwsh -NoProfile -File desktop/scripts/fetch-mpv.ps1
+      - run: |
+          $dir = "desktop/node_modules/electron-winstaller/vendor"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item "C:/Program Files/7-Zip/7z.*" $dir -Force
+          try { & ./desktop/scripts/fetch-mpv.ps1 } catch { Write-Host "::error::$($_.InvocationInfo.ScriptLineNumber) $($_.Exception.Message)"; throw }
       - run: npm --prefix desktop run prepare-runtime
       - run: npm --prefix desktop test
       - run: npm --prefix desktop run build -- --config.electronDist=node_modules/electron/dist --publish never
       - run: Compress-Archive -Path desktop/staging/licenses/* -DestinationPath desktop/release/ThirdParty-Licenses.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows
-          path: |
-            desktop/release/*.exe
-            desktop/release/*.blockmap
-            desktop/release/latest.yml
-            desktop/release/ThirdParty-Licenses.zip
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd desktop/release
+          $exe = 'Jukebox-Setup-1.0.22-x64.exe'
+          $sha = [Convert]::ToBase64String([Convert]::FromHexString((Get-FileHash $exe -Algorithm SHA512).Hash))
+          $meta = Get-Content latest.yml -Raw
+          if (!$meta.Contains($sha) -or !$meta.Contains($exe) -or !$meta.Contains('version: 1.0.22')) { throw 'Invalid metadata' }
+          $digest = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$digest  $exe" | Set-Content "$exe.sha256" -Encoding ascii
+          Write-Host "::notice::SHA256 $digest"
+          gh release create v1.0.22 --draft --target a6944b8e57d20019d91942ab26e3ee6fa8c8845b --title "v1.0.22 · 播完这首后暂停" --notes "管理台新增播完这首后暂停。当前歌曲自然结束后暂停，保留待播队列，点击继续即可播放下一首。再次点击、跳过或立即切歌可取消预约。" $exe "$exe.blockmap" "$exe.sha256" latest.yml ../mpv-source.json ThirdParty-Licenses.zip
