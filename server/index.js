@@ -279,8 +279,16 @@ function shutdown() {
   persistence.flush(() => state.snapshotForDisk());
   shutdownPromise = (async () => {
     await player.shutdown();
-    await new Promise(resolve => io.close(resolve));
-    if (server.listening) await new Promise(resolve => server.close(resolve));
+    // A browser may leave a request or partial HTTP headers open while its
+    // admin page reconnects. Data is already flushed; bound connection draining
+    // so that such clients cannot hold service restart/update open forever.
+    const forceClose = setTimeout(() => server.closeAllConnections(), 1500);
+    forceClose.unref();
+    try {
+      server.closeIdleConnections();
+      await new Promise(resolve => io.close(resolve));
+      if (server.listening) await new Promise(resolve => server.close(resolve));
+    } finally { clearTimeout(forceClose); }
     process.exit(0);
   })();
   return shutdownPromise;
