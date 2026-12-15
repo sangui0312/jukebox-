@@ -29,6 +29,7 @@ const io = new Server(server);
 app.use((req, res, next) => stopping ? res.status(503).json({ error: '服务正在停止' }) : next());
 app.use(express.json());
 app.use('/api', createRouter(io, player, playNext, { restart: doRestart, shutdown: doShutdown,
+  setPauseAfterCurrent: (id, enabled) => playback.setPauseAfterCurrent(id, enabled),
   pause: () => playback.pause(), resume: () => playback.resume(), skip: () => playback.skip(), playNow: () => playback.skip({resume:true}) }));
 
 // 同源部署：托管前端构建产物

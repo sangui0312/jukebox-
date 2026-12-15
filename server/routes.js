@@ -471,6 +471,17 @@ function createRouter(io, player, playNext, system) {
     }
   });
 
+  router.post('/admin/pause-after-current', adminAuth, (req, res) => {
+    const { trackId, enabled } = req.body || {};
+    if (typeof enabled !== 'boolean' || typeof trackId !== 'string') {
+      return res.status(400).json({ error: '播放参数无效' });
+    }
+    if (!system.setPauseAfterCurrent(trackId, enabled)) {
+      return res.status(409).json({ error: '当前歌曲已切换或结束，请重新选择' });
+    }
+    res.json({ ok: true });
+  });
+
   /** POST /api/admin/pause {paused:true|false} 暂停/继续（未播放时 false = 开始播放） */
   router.post('/admin/pause', adminAuth, (req, res) => {
     const paused = !!(req.body && req.body.paused);

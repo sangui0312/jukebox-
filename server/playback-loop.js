@@ -1,15 +1,27 @@
 'use strict';
+const { randomUUID } = require('node:crypto');
 
 // One owner for loading, retries and mpv playback. Pausing invalidates every
 // pending result, including providers which do not settle immediately on abort.
 class PlaybackLoop {
   constructor({state,player,music,takeNext,checkLogin=async()=>null,broadcast=()=>{},report=()=>{},onStarted=()=>{},retryMs=1000,maxFailures=3}) {
     Object.assign(this,{state,player,music,takeNext,checkLogin,broadcast,report,onStarted,retryMs,maxFailures});
+    this.trackId=null;this.pauseAfterCurrent=false;
     this.active=false;this.failures=[];this.failureCount=0;this.player.setPaused(true);this.publish('idle');
   }
   publish(phase,message='') {
-    this.state.playbackControl={active:this.active,phase,message,consecutiveFailures:this.failureCount};
+    this.state.playbackControl={active:this.active,phase,message,trackId:this.trackId,pauseAfterCurrent:this.pauseAfterCurrent,consecutiveFailures:this.failureCount};
     this.state.bump();this.broadcast();
+  }
+  setPauseAfterCurrent(trackId, enabled) {
+    if (!this.trackId || trackId !== this.trackId || !this.player.isPlaying() || this.closed) return false;
+    this.pauseAfterCurrent = enabled;
+    this.publish(this.state.playbackControl.phase, this.state.playbackControl.message);
+    return true;
+  }
+  clearTrack() {
+    this.trackId = null;
+    this.pauseAfterCurrent = false;
   }
   invalidate() {clearTimeout(this.retry);this.retry=null;this.attempt?.controller.abort();this.attempt=null;}
   restoreFailures() {
@@ -55,7 +67,7 @@ class PlaybackLoop {
       if(!source?.url)throw new Error('音源不可用（版权、会员权限、登录或网络异常）');
       await this.player.play(source.url,{signal});
       if(!current())return;
-      this.pending=null;this.started=selected;this.publish('playing');this.onStarted(item,source);
+      this.pending=null;this.started=selected;this.trackId=randomUUID();this.publish('playing');this.onStarted(item,source);
     } catch(error) {
       if(current())await this.failed(selected,error,attempt);
     } finally {if(this.attempt===attempt)this.attempt=null;}
@@ -83,7 +95,14 @@ class PlaybackLoop {
   }
   ended(error) {
     if(this.closed || this.switching)return;
-    if(!this.active)return;
+    const pauseAtEnd = this.pauseAfterCurrent;
+    this.clearTrack();
+    if(!this.active){
+      if (this.started) {
+        this.started=null;this.state.current=null;this.publish('paused');
+      }
+      return;
+    }
     // A synchronous mpv spawn error belongs to the in-flight attempt. Its late
     // provider completion must not replace the failure/retry status.
     const selected=this.started || this.pending;
@@ -92,10 +111,17 @@ class PlaybackLoop {
       const attempt={controller:new AbortController()};this.attempt=attempt;
       this.failed(selected,error,attempt).catch(()=>this.pause('播放失败，已暂停，请检查播放器和音源。')).finally(()=>{if(this.attempt===attempt)this.attempt=null});return;
     }
-    this.failures=[];this.failureCount=0;this.state.current=null;this.publish('loading');this.next();
+    this.failures=[];this.failureCount=0;this.state.current=null;
+    if (pauseAtEnd) {
+      this.state.clearSkipVotes();
+      this.pause();
+      return;
+    }
+    this.publish('loading');this.next();
   }
   async skip({resume=false}={}) {
     if(this.closed || this.switching)return;
+    this.clearTrack();
     this.invalidate();this.pending=null;this.started=null;this.state.current=null;this.failures=[];this.failureCount=0;
     if(resume){this.active=true;this.player.setPaused(false);}
     this.switching=true;

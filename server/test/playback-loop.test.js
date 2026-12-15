@@ -156,3 +156,43 @@ test('skip while paused stays paused; explicit play-now resumes; shutdown aborts
   delayed.resolve({url:'shutdown-late'}); await pending;
   assert.deepEqual(f.player.plays,['audio:1']);
 });
+
+test('pause after current keeps the next request queued and fires only once', async t => {
+  const {loop, state, player} = fixture();
+  t.after(() => loop.shutdown());
+  await loop.resume();
+  assert.ok(loop.setPauseAfterCurrent(state.playbackControl.trackId, true));
+  loop.pause();
+  await loop.resume();
+  assert.equal(state.playbackControl.pauseAfterCurrent, true);
+  player.running = false;
+  loop.ended();
+  assert.equal(state.current, null);
+  assert.equal(state.userQueue[0].songId, 2);
+  assert.equal(state.playbackControl.phase, 'paused');
+  assert.equal(state.playbackControl.pauseAfterCurrent, false);
+  assert.equal(player.manualPaused, true);
+  await loop.resume();
+  player.running = false;
+  loop.ended();
+  await tick();
+  assert.deepEqual(player.plays, ['audio:1', 'audio:2', 'audio:3']);
+});
+
+test('cancel and skip clear the reservation and reject stale controls', async t => {
+  const {loop, state, player} = fixture();
+  t.after(() => loop.shutdown());
+  await loop.resume();
+  const id = state.playbackControl.trackId;
+  assert.ok(loop.setPauseAfterCurrent(id, true));
+  assert.ok(loop.setPauseAfterCurrent(id, false));
+  player.running = false;
+  loop.ended();
+  await tick();
+  assert.equal(state.current.songId, 2);
+  assert.equal(loop.setPauseAfterCurrent(id, true), false);
+  assert.ok(loop.setPauseAfterCurrent(state.playbackControl.trackId, true));
+  await loop.skip();
+  assert.equal(state.current.songId, 3);
+  assert.equal(state.playbackControl.pauseAfterCurrent, false);
+});

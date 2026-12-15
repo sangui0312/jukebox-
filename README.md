@@ -4,13 +4,13 @@
 
 支持网易云音乐和 QQ 音乐。管理员可以控制播放、调整音量和输出设备、管理队列、切换背景歌单，并设置定时播放任务。
 
-本文按 **v1.0.21** 编写：支持双平台歌单管理、QQ 私人雷达、歌曲响度均衡、管理端控制设置，以及带独立进度窗口的自动更新。本版修复登录失效时连续跳歌、加载音源时无法暂停，以及跳过和顶歌条件无法持久保存的问题。推荐普通用户使用 Windows 安装包；源码运行和构建步骤单独列在下文。
+当前源码版本为 **v1.0.22**。管理台新增「播完这首后暂停」，可在当前歌曲结束后暂停播放并保留队列。
 
 ## Windows 桌面版
 
 桌面版面向 Windows 10/11 x64，安装包名为 `Jukebox-Setup-<版本>-x64.exe`。安装包内置运行环境和 mpv，使用者无需安装 Node.js 或执行启动脚本。
 
-**[下载 Windows x64 安装程序 v1.0.21](https://github.com/sangui0312/jukebox-/releases/download/v1.0.21/Jukebox-Setup-1.0.21-x64.exe)** · **[查看最新版本说明与校验文件](https://github.com/sangui0312/jukebox-/releases/latest)**
+**[下载 Windows x64 安装程序 v1.0.22](https://github.com/sangui0312/jukebox-/releases/download/v1.0.22/Jukebox-Setup-1.0.22-x64.exe)** · **[查看最新版本说明与校验文件](https://github.com/sangui0312/jukebox-/releases/latest)**
 
 源码可通过本仓库的 **Code → Download ZIP** 下载，或使用下文的 Git 命令获取。安装程序位于 Release 的 **Assets**，不需要下载整个源码仓库。
 
@@ -63,7 +63,7 @@ v1.0.14 及更早版本仍按旧界面提示自行退出一次，升级后才使
 
 桌面用户数据保存在 `%APPDATA%/JukeboxDesktop`，可通过“用户数据”按钮打开。其中 `server/` 保存配置、队列和定时任务，`qq/` 保存 QQ Cookie。桌面版首次使用独立数据目录，不自动导入源码版的账号与队列；覆盖安装和默认卸载保留用户数据。
 
-安装包未做代码签名，Windows 可能显示未知发布者提示。请从本仓库 Release 下载，并使用同名 `.sha256` 文件核对安装程序；PowerShell 中可运行 `Get-FileHash -Algorithm SHA256 -LiteralPath './Jukebox-Setup-1.0.21-x64.exe'`。
+安装包未做代码签名，Windows 可能显示未知发布者提示。请从本仓库 Release 下载，并使用同名 `.sha256` 文件核对安装程序；PowerShell 中可运行 `Get-FileHash -Algorithm SHA256 -LiteralPath './Jukebox-Setup-1.0.22-x64.exe'`。
 
 安装包包含第三方运行组件，其许可文件保存在安装目录的 `resources/licenses`，Electron 的许可文件位于安装目录。mpv、FFmpeg 版本、上游源码和构建来源记录在 [desktop/mpv-source.json](desktop/mpv-source.json)。
 
@@ -248,6 +248,7 @@ autoStart: false,
 
 - **开始播放**：播放器未运行时，启动待播歌曲或背景音乐。
 - **暂停 / 继续**：暂停当前歌曲，或继续播放。
+- **播完这首后暂停** 在播放时点击，当前歌曲自然结束后自动暂停。点击「继续」从下一首开始。此设置仅生效一次，再次点击按钮、跳过或立即切歌都会取消。
 - **跳过**：结束当前歌曲，切换到下一首。
 - **音量**：调整播放器音量，范围 0–100；电脑和音响自身也需有音量。
 - **音频输出**：选择输出设备，或切回系统默认输出。
