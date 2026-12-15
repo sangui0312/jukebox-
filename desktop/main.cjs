@@ -6,6 +6,7 @@ const { pathToFileURL } = require('url');
 const os = require('os');
 const { Services, validateMainPort } = require('./services.cjs');
 const { changedConfig } = require('./admin-key.cjs');
+const { recoverWindow } = require('./window-recovery.cjs');
 const { NeteaseLogin, verifyQQLogin, QQLoginKeeper } = require('./netease-login.cjs');
 const vm = require('vm');
 app.setName('JukeboxDesktop');
@@ -23,7 +24,50 @@ else {
   app.on('second-instance', () => showStatus());
   app.whenReady().then(initialize);
 }
-function showStatus() { if (statusWindow) { statusWindow.show(); statusWindow.focus(); } }
+function hasStatusWindow() { return statusWindow && !statusWindow.isDestroyed(); }
+function showStatus() {
+  if (exiting || !manager) return;
+  if (!hasStatusWindow()) createStatusWindow();
+  statusWindow.show(); statusWindow.focus();
+}
+function closeEmbeddedViews() {
+  loginCapture?.stop(); loginCapture = undefined;
+  for (const view of [musicView, loginView]) {
+    if (!view) continue;
+    if (hasStatusWindow()) statusWindow.contentView.removeChildView(view);
+    const contents = view.webContents;
+    if (contents && !contents.isDestroyed()) contents.close();
+  }
+  musicView = loginView = undefined; activePage = 'home';
+}
+function createStatusWindow(icon = nativeImage.createFromPath(path.join(__dirname, 'assets', 'icon.png'))) {
+  const window = new BrowserWindow({ width: 1100, height: 800, minWidth: 800, minHeight: 600, backgroundColor: '#101a18', title: '局域网点歌机', icon, titleBarStyle: 'hidden', titleBarOverlay: { color: '#14251f', symbolColor: '#e8f1ee', height: 40 }, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  statusWindow = window;
+  window.on('resize', resizeMusicView);
+  window.once('closed', () => {
+    if (statusWindow !== window) return;
+    statusWindow = undefined; closeEmbeddedViews();
+  });
+  controlled(window, url => url === stateURL);
+  const recovery = recoverWindow(window, {
+    load: () => window.loadFile(stateFile),
+    active: () => !exiting && statusWindow === window,
+    beforeRetry: () => { activePage = 'home'; musicView?.setVisible(false); loginView?.setVisible(false); loginCapture?.stop(); },
+    report: (event, details = {}) => {
+      // Controlled metadata only; never log page URLs, cookies or passwords.
+      const file = path.join(manager.dataDir, 'logs', 'ui.log');
+      try {
+        if (fs.existsSync(file) && fs.statSync(file).size > 1024 * 1024) fs.renameSync(file, file + '.previous');
+        fs.appendFileSync(file, JSON.stringify({ time: new Date().toISOString(), event, ...details }) + '\n');
+      } catch {}
+    },
+    failed: () => {
+      dialog.showMessageBox(window, { type: 'error', title: '界面加载失败', message: '主界面未能正常显示。',
+        detail: '自动恢复未成功。可重试加载界面，或从托盘退出后重新打开；配置、队列和音乐账号不会被清除。', buttons: ['重试界面', '暂不处理'], defaultId: 0, cancelId: 1, noLink: true })
+        .then(({ response }) => { if (response === 0 && !exiting && statusWindow === window && !window.isDestroyed()) recovery.restart(); }).catch(() => {});
+    }
+  });
+}
 function controlled(window, allowed) {
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event, url) => { if (!allowed(url)) event.preventDefault(); });
@@ -38,15 +82,16 @@ function addresses() {
 }
 function snapshot() { return { ...manager.snapshot(), page: activePage, loginMessage, update: updates?.snapshot() || { version: app.getVersion?.() || '开发版', status: 'idle', message: '在线更新仅在安装版中可用。' }, needsSetup: !fs.existsSync(path.join(manager.dataDir, 'server', 'config.local.js')), addresses: addresses() }; }
 function broadcast() {
+  if (!hasStatusWindow()) return;
   if (manager.state !== 'running') { activePage = 'home'; musicView?.setVisible(false); loginView?.setVisible(false); loginCapture?.stop(); }
   statusWindow?.webContents.send('desktop:state', snapshot());
 }
 function resizeMusicView() {
-  if (!musicView && !loginView) return;
+  if (!hasStatusWindow() || (!musicView && !loginView)) return;
   const [width, height] = statusWindow.getContentSize();
   for (const view of [musicView, loginView]) view?.setBounds({ x: 0, y: 104, width, height: Math.max(0, height - 104) });
 }
-function authorized(event) { return event.sender === statusWindow?.webContents && event.senderFrame === statusWindow.webContents.mainFrame && event.senderFrame.url === stateURL; }
+function authorized(event) { return hasStatusWindow() && event.sender === statusWindow.webContents && event.senderFrame === statusWindow.webContents.mainFrame && event.senderFrame.url === stateURL; }
 function handler(name, operation) { ipcMain.handle('desktop:' + name, async (event, ...args) => { if (!authorized(event)) throw new Error('未经授权的页面'); return operation(...args); }); }
 async function initialize() {
   Menu.setApplicationMenu(null);
@@ -101,10 +146,7 @@ async function initialize() {
   const icon = nativeImage.createFromPath(path.join(__dirname, 'assets', 'icon.png'));
   tray = new Tray(icon); tray.setToolTip('局域网点歌机'); tray.on('double-click', showStatus);
   tray.setContextMenu(Menu.buildFromTemplate([{ label: '打开窗口', click: showStatus }, { label: '重启全部服务', click: () => run(() => manager.restart()) }, { type: 'separator' }, { label: '退出', click: quit }]));
-  statusWindow = new BrowserWindow({ width: 1100, height: 800, minWidth: 800, minHeight: 600, title: '局域网点歌机', icon, titleBarStyle: 'hidden', titleBarOverlay: { color: '#14251f', symbolColor: '#e8f1ee', height: 40 }, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
-  statusWindow.on('resize', resizeMusicView);
-  controlled(statusWindow, url => url === stateURL);
-  statusWindow.loadFile(stateFile);
+  createStatusWindow(icon);
   handler('state', snapshot);
   handler('quit', quit);
   handler('login-check', () => loginCapture?.capture());
@@ -164,6 +206,9 @@ async function initialize() {
     try {
       fs.writeFileSync(configPath + '.tmp', config, { mode: 0o600 });
       fs.renameSync(configPath + '.tmp', configPath);
+      // A fresh embedded page must log in with the new password. Closing only
+      // these views discards stale tab sessionStorage and pending login saves.
+      closeEmbeddedViews();
     } finally {
       fs.rmSync(configPath + '.tmp', { force: true });
       if (wasRunning) await manager.startInternal(true);
@@ -229,7 +274,7 @@ async function run(operation) {
 async function quit() {
   if (exiting) return;
   exiting = true;
-  try { loginCapture?.stop(); qqKeeper?.stop(); qqRefreshWindow?.destroy(); await manager?.stop(); musicView?.webContents.close(); loginView?.webContents.close(); tray?.destroy(); allowExit = true; updates?.installOnExit(); app.quit(); }
+  try { loginCapture?.stop(); qqKeeper?.stop(); if (qqRefreshWindow && !qqRefreshWindow.isDestroyed()) qqRefreshWindow.destroy(); await manager?.stop(); closeEmbeddedViews(); if (tray && !tray.isDestroyed()) tray.destroy(); allowExit = true; updates?.installOnExit(); app.quit(); }
   catch (error) { exiting = false; allowExit = false; if (['ready', 'installing'].includes(updates?.snapshot().status)) updates.fail(); manager.error = error.message; manager.changed('failed'); showStatus(); }
 }
 app.on('before-quit', event => { if (!allowExit) { event.preventDefault(); quit(); } });

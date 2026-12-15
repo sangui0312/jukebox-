@@ -17,3 +17,11 @@ test('password change preserves other configuration and literal special characte
     assert.equal(changedConfig(result, key, 'another-password').includes('another-password'), true);
   }
 });
+
+test('quoted password keys work and an ineffective replacement cannot report success', () => {
+  const quoted='module.exports={"adminKey":"original-password","volume":37};';
+  const module={exports:{}};vm.runInNewContext(changedConfig(quoted,'original-password','replacement-password'),{module});
+  assert.equal(module.exports.adminKey,'replacement-password');assert.equal(module.exports.volume,37);
+  const overridden=source+'\nmodule.exports.adminKey="effective-password";';
+  assert.throws(()=>changedConfig(overridden,'effective-password','replacement-password'),/未能安全修改/);
+});
