@@ -3,6 +3,12 @@
  * 依赖注入 io（Socket.io）与 player，避免循环引用。
  */
 const express = require('express');
+const desktopSession = process.env.JUKEBOX_DESKTOP === '1' && process.env.JUKEBOX_ADMIN_SESSION;
+delete process.env.JUKEBOX_ADMIN_SESSION;
+function validAdminKey(req, key) {
+  return key === config.adminKey || Boolean(desktopSession && key === desktopSession &&
+    req.socket.remoteAddress === '127.0.0.1');
+}
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
@@ -99,11 +105,11 @@ function createRouter(io, player, playNext, system) {
     next();
   });
 
-  /** 管理接口认证中间件（x-admin-key 必须等于 config.adminKey） */
+  /** 管理接口认证中间件（管理口令或桌面端临时凭证） */
   function adminAuth(req, res, next) {
     const key = req.get('x-admin-key') || '';
     if (!config.adminKey) return res.status(403).json({ error: '管理功能未启用（config 未设置 adminKey）' });
-    if (key !== config.adminKey) return res.status(401).json({ error: '口令错误' });
+    if (!validAdminKey(req, key)) return res.status(401).json({ error: '口令错误' });
     next();
   }
 
@@ -391,7 +397,7 @@ function createRouter(io, player, playNext, system) {
   router.post('/admin/auth', (req, res) => {
     const key = (req.body && req.body.key) || '';
     if (!config.adminKey) return res.status(403).json({ error: '管理功能未启用' });
-    if (key === config.adminKey) return res.json({ ok: true });
+    if (validAdminKey(req, key)) return res.json({ ok: true });
     res.status(401).json({ error: '口令错误' });
   });
 

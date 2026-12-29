@@ -150,10 +150,19 @@ async function initialize() {
   handler('state', snapshot);
   handler('quit', quit);
   handler('login-check', () => loginCapture?.capture());
+  function checkAdminFrame(event) {
+    if (!musicView || !event.senderFrame || event.sender !== musicView.webContents || event.senderFrame !== musicView.webContents.mainFrame || event.senderFrame.url !== 'http://127.0.0.1:' + manager.ports.main + '/admin.html') throw new Error('请从管理台登录');
+  }
+  ipcMain.handle('music:admin-session', event => {
+    checkAdminFrame(event);
+    if (manager.state !== 'running' || exiting) throw new Error('服务尚未就绪');
+    return manager.adminSession;
+  });
   ipcMain.handle('music:login', async (event, platform, key) => {
-    if (event.sender !== musicView?.webContents || event.senderFrame !== musicView.webContents.mainFrame || event.senderFrame.url !== 'http://127.0.0.1:' + manager.ports.main + '/admin.html') throw new Error('请从管理台登录');
+    checkAdminFrame(event);
     if (!['netease', 'qq'].includes(platform)) throw new Error('不支持的平台');
     const configModule = { exports: {} }; vm.runInNewContext(fs.readFileSync(path.join(dataDir, 'server', 'config.local.js'), 'utf8'), { module: configModule }, { timeout: 100 });
+    if (key && key === manager.adminSession) key = configModule.exports.adminKey;
     if (!key || key !== configModule.exports.adminKey) throw new Error('管理口令无效，请重新登录管理台');
     if (manager.state !== 'running') throw new Error('请先启动主服务');
     loginCapture?.stop();
@@ -206,8 +215,7 @@ async function initialize() {
     try {
       fs.writeFileSync(configPath + '.tmp', config, { mode: 0o600 });
       fs.renameSync(configPath + '.tmp', configPath);
-      // A fresh embedded page must log in with the new password. Closing only
-      // these views discards stale tab sessionStorage and pending login saves.
+      // Discard the old admin view and pending platform login saves.
       closeEmbeddedViews();
     } finally {
       fs.rmSync(configPath + '.tmp', { force: true });

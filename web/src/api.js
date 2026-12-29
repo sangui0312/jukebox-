@@ -68,7 +68,13 @@ export const updateNickname = (nickname) =>
 
 // ============ 管理接口（需 x-admin-key） ============
 
-const adminKey = () => sessionStorage.getItem('jukebox_admin_key') || '';
+let desktopSession = '';
+export const adminKey = () => desktopSession || sessionStorage.getItem('jukebox_admin_key') || '';
+export async function loginDesktopAdmin() {
+  const token = await window.musicLogin.adminSession();
+  await adminLogin(token);
+  desktopSession = token;
+}
 
 export const adminLogin = (key) =>
   request('/api/admin/auth', { method: 'POST', body: JSON.stringify({ key }), headers: { 'x-admin-key': key } });

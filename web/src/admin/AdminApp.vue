@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 import {
-  adminLogin, adminStatus, adminPause, adminPauseAfterCurrent, adminVolume, adminRemove, adminClear,
+  adminKey, loginDesktopAdmin, adminLogin, adminStatus, adminPause, adminPauseAfterCurrent, adminVolume, adminRemove, adminClear,
   adminSetPlaylist, adminGetPlaylist, adminGetPresets, adminAddPreset, adminRemovePreset, adminSearchPlaylists,
   adminAudioDevices, adminSetAudioDevice,
   adminSetPlaySource, adminSkip, adminSetSkipConfig, adminSetBoostConfig, adminGetUsers, adminGetLogs, adminRestart, adminShutdown,
@@ -12,6 +12,7 @@ import {
 import { search, queueSong } from '../api';
 import { connectSocket } from '../socket';
 
+const checkingSession = ref(!!window.musicLogin?.adminSession);
 const authed = ref(false);
 const keyInput = ref('');
 const loginError = ref('');
@@ -278,7 +279,7 @@ async function refreshCookieStatus() {
 
 async function doPlatformLogin(platform) {
   try {
-    await window.musicLogin.open(platform, sessionStorage.getItem('jukebox_admin_key') || '');
+    await window.musicLogin.open(platform, adminKey());
   } catch (e) { showToast(e.message); }
 }
 
@@ -626,12 +627,21 @@ async function doSwitchPlaylist() {
 const playing = computed(() => status.value?.current);
 const activePlaySource = computed(() => PLAY_SOURCE_INFO[status.value?.playSource] || PLAY_SOURCE_INFO.playlist);
 
-onMounted(() => {
+onMounted(async () => {
   removeLoginListener = window.musicLogin?.onResult(message => {
     platformLoginMessage.value = message;
     refreshCookieStatus();
   });
-  if (sessionStorage.getItem('jukebox_admin_key')) authed.value = true;
+  if (checkingSession.value) {
+    try {
+      await loginDesktopAdmin();
+      authed.value = true;
+    } catch {
+      loginError.value = '自动登录失败，请输入管理口令。';
+    } finally {
+      checkingSession.value = false;
+    }
+  } else if (sessionStorage.getItem('jukebox_admin_key')) authed.value = true;
   socket = connectSocket((snapshot) => {
     // Loading/retry controls must update immediately, even when API health
     // probes in adminStatus are still waiting for an unavailable service.
@@ -679,7 +689,8 @@ onUnmounted(() => { socket?.close(); removeLoginListener?.(); });
       </header>
 
       <!-- 登录层 -->
-      <div v-if="!authed" class="mx-auto mt-24 max-w-sm">
+      <p v-if="checkingSession" role="status">正在进入管理台…</p>
+      <div v-else-if="!authed" class="mx-auto mt-24 max-w-sm">
         <div class="admin-login-card rounded-xl border border-slate-700/50 bg-slate-800/60 p-6 shadow-xl">
           <h2 class="mb-1 text-lg font-semibold text-white">管理员登录</h2>
           <p class="mb-4 text-xs text-slate-500">输入管理口令进入控制台</p>

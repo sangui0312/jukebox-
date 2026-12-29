@@ -125,6 +125,22 @@ test('no LAN address does not advertise loopback or link-local addresses', async
   await assert.rejects(app.copy(), /未发现局域网地址/);
 });
 
+test('only the embedded admin main frame receives a desktop session', async () => {
+  const app = await application();
+  await app.setup('desktop-test-password');
+  app.manager.adminSession = 'temporary-session';
+  await app.open('admin');
+  const sender = app.windows[0].contentView.children[0].webContents;
+  sender.mainFrame = { url: sender.url };
+  const session = app.handlers.get('music:admin-session');
+  assert.equal(session({sender, senderFrame:sender.mainFrame}), 'temporary-session');
+  assert.throws(() => session({sender, senderFrame:{url:sender.url}}));
+  assert.throws(() => session({sender:{}, senderFrame:sender.mainFrame}));
+  await app.open('song');
+  sender.mainFrame.url = sender.url;
+  assert.throws(() => session({sender, senderFrame:sender.mainFrame}));
+});
+
 test('platform login rejects other pages, frames and invalid management credentials', async () => {
   const app = await application(); await app.setup('desktop-test-password'); await app.open('admin');
   const sender = app.windows[0].contentView.children[0].webContents;

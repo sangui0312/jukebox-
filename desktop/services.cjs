@@ -57,6 +57,7 @@ async function availableApiPort(preferred, excluded) {
 class Services extends EventEmitter {
   constructor({ utilityProcess, runtimeDir, dataDir, mpvPath, ports = { main: 8080, qq: 3400, netease: 4000 } }) {
     super(); Object.assign(this, { utilityProcess, runtimeDir, dataDir, mpvPath, ports });
+    this.adminSession = crypto.randomBytes(32).toString('hex');
     this.children = new Map(); this.state = 'stopped'; this.serial = Promise.resolve(); this.error = '';
     this.heartbeat = setInterval(() => { for (const child of this.children.values()) child.process.postMessage({ type: 'heartbeat' }); }, 5000);
     this.heartbeat.unref();
@@ -109,7 +110,7 @@ class Services extends EventEmitter {
     return new Promise((resolve, reject) => {
       const childProcess = this.utilityProcess.fork(path.join(__dirname, 'wrappers', name + '.cjs'), [], {
         cwd: this.dataDir, stdio: 'pipe', serviceName: 'Jukebox-' + name,
-        env: { ...process.env, NODE_ENV: 'production', JUKEBOX_DESKTOP: '1', JUKEBOX_RUNTIME_DIR: this.runtimeDir, JUKEBOX_DATA_DIR: this.dataDir, JUKEBOX_MPV_PATH: this.mpvPath, JUKEBOX_INSTANCE_ID: this.instanceId, PORT: String(this.ports[name]), HOST: name === 'main' ? '0.0.0.0' : '127.0.0.1', JUKEBOX_MAIN_PORT: String(this.ports.main), JUKEBOX_QQ_PORT: String(this.ports.qq), JUKEBOX_NETEASE_PORT: String(this.ports.netease) }
+        env: { ...process.env, ...(name === 'main' ? { JUKEBOX_ADMIN_SESSION: this.adminSession } : {}), NODE_ENV: 'production', JUKEBOX_DESKTOP: '1', JUKEBOX_RUNTIME_DIR: this.runtimeDir, JUKEBOX_DATA_DIR: this.dataDir, JUKEBOX_MPV_PATH: this.mpvPath, JUKEBOX_INSTANCE_ID: this.instanceId, PORT: String(this.ports[name]), HOST: name === 'main' ? '0.0.0.0' : '127.0.0.1', JUKEBOX_MAIN_PORT: String(this.ports.main), JUKEBOX_QQ_PORT: String(this.ports.qq), JUKEBOX_NETEASE_PORT: String(this.ports.netease) }
       });
       const child = { process: childProcess, parentPid: childProcess.pid, ready: false, stopping: false, players: new Map() };
       childProcess.once('spawn', () => { child.parentPid = childProcess.pid; });
